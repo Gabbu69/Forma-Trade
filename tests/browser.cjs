@@ -164,6 +164,8 @@ async function layout(page, width, label) {
 async function setTheme(page, theme) {
   if (await page.locator("html").getAttribute("data-bs-theme") !== theme)
     await page.locator("#appearance").click();
+  await page.locator('html[data-bs-theme="' + theme + '"]:not([data-theme-transition])')
+    .waitFor({ state: "attached" });
 }
 async function bothThemes(page, width, label) {
   for (const choice of ["dark", "light"]) {
@@ -239,8 +241,10 @@ async function downloadAndCompare(page, period) {
     } finally {
       await native.close();
     }
+    await page.route("**/api/cart", (route) => route.abort(), { times: 1 });
     await page.goto(base + "/");
-    await page.locator(".product-card").first().waitFor();
+    await page.locator(".product-title").first().waitFor();
+    assert.equal(await page.locator("#products").getAttribute("aria-busy"), null);
     await page
       .locator(".product-photo img")
       .evaluateAll((imgs) => Promise.all(imgs.map((img) => {
@@ -465,8 +469,21 @@ async function downloadAndCompare(page, period) {
       await page.setViewportSize({ width, height: 920 });
       await bothThemes(page, width, "login");
     }
+    await page.route("**/api/cart", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.items.find((item) => item.name === "Arc Task Lamp").stock = 1;
+      await route.fulfill({ response, json: data });
+    }, { times: 1 });
     await page.locator("#loginForm button").click();
-    await page.getByRole("button", { name: "Place purchase order" }).click();
+    const placeOrder = page.getByRole("button", { name: "Place purchase order" });
+    const repairStock = page.getByRole("button", { name: "Update Arc Task Lamp to 1 pack" });
+    await repairStock.waitFor();
+    assert.ok(await placeOrder.isDisabled());
+    await repairStock.click();
+    await page.getByRole("button", { name: "Increase Arc Task Lamp" }).click();
+    await waitForPage(page, () => document.getElementById("cartCount").textContent === "3");
+    await placeOrder.click();
     await page.locator(".success-note").waitFor();
     const order = new URL(page.url()).searchParams.get("placed");
     assert.ok(order);
@@ -475,6 +492,20 @@ async function downloadAndCompare(page, period) {
       await page.locator("#logout").click();
       await page.waitForURL(base + "/login");
       await signIn(page, account);
+      if (account === "form") {
+        await page.locator(".metric-button").first().waitFor();
+        await page.goto(base + "/vendor#inventory");
+        await page.route("**/api/vendor/products", (route) => route.abort(), { times: 1 });
+        await page.reload();
+        await page.getByText(/Unable to load inventory and orders/).waitFor();
+        await page.getByRole("button", { name: "Retry inventory and orders" }).click();
+        await page.locator("#inventory .inv-item").first().waitFor();
+        await page.getByRole("button", { name: "Orders", exact: true }).click();
+        assert.equal(new URL(page.url()).hash, "#fulfillment");
+        await page.goBack();
+        await page.locator("#inventory").waitFor();
+        await page.getByRole("button", { name: "Overview", exact: true }).click();
+      }
       await page.getByText("View sales figures").click();
       await page.locator("#salesFigures div").first().waitFor();
       await page.getByText("View sales figures").click();
@@ -495,11 +526,11 @@ async function downloadAndCompare(page, period) {
         .getByRole("button", { name: /Open orders/ })
         .click();
       assert.equal(await page.locator("#ordersView .fulfilled").count(), 0);
-      await page.getByRole("button", { name: "Show all orders" }).click();
+      await page.getByRole("button", { name: "All orders", exact: true }).click();
       const orderFilters = page.locator("#vendorOrderFilters");
       await orderFilters.getByLabel("PO number").fill("PO-" + order);
       await orderFilters.getByLabel("Buyer").fill("north");
-      await orderFilters.getByLabel("Status").selectOption("received");
+      await page.getByRole("button", { name: "Order placed", exact: true }).click();
       assert.equal(await page.locator("#ordersView .order-card").count(), 1);
       assert.equal(await page.locator("#ordersView .order-card h3").textContent(), "PO-" + order);
       await orderFilters.getByLabel("Buyer").fill("No buyer by this name");
@@ -605,7 +636,7 @@ async function downloadAndCompare(page, period) {
     await page.emulateMedia({ media: null });
     await page.getByRole("link", { name: "Back to purchases" }).click();
     await completed.waitFor();
-    await page.getByRole("button", { name: "To Rate", exact: true }).click();
+    await page.getByRole("button", { name: "Rate items", exact: true }).click();
     await completed.locator(".fulfilled").first().waitFor();
     assert.equal(await completed.locator(".order-rating").count(), 2);
     assert.equal(await page.locator("#ordersView .status:not(.fulfilled)").count(), 0);

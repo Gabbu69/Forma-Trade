@@ -78,20 +78,25 @@ async function api(path, body, signal, method = "POST") {
   } catch (error) {
     if (error.name === "AbortError") throw error;
     throw new Error(
-      "Connection interrupted. Check the local server, then try again.",
+      "Connection interrupted. Check your connection and try again.",
     );
   }
-  const data = await response.json();
-  if (!response.ok) {
-    const error = new Error(data.error || "Please try again.");
-    error.status = response.status;
-    error.review = data.review;
+  const data = await response.json().catch((error) => {
+    if (error.name === "AbortError") throw error;
+    return null;
+  });
+  if (!response.ok || data === null) {
+    const error = new Error(
+      data?.error || "The server could not complete the request. Please try again.",
+    );
+    if (!response.ok) error.status = response.status;
+    error.review = data?.review;
     throw error;
   }
   return data;
 }
 
-function empty(title, description, link, retryAction) {
+function empty(title, description, link, retryAction, actionLabel = "Try again") {
   const box = element(
     "div",
     { class: "empty" },
@@ -103,7 +108,7 @@ function empty(title, description, link, retryAction) {
       element("a", { class: "primary", href: "/" }, "Browse products"),
     );
   if (retryAction)
-    box.append(button("Try again", retryAction, "secondary"));
+    box.append(button(actionLabel, retryAction, "secondary"));
   return box;
 }
 
@@ -291,11 +296,12 @@ function cartQtyFor(productId) {
 
 function remember(data) {
   cart = data;
-  if ($("#cartCount"))
-    $("#cartCount").textContent = data.items.reduce(
-      (n, p) => n + Number(p.quantity),
-      0,
-    );
+  const badge = $("#cartCount");
+  if (badge) {
+    const count = data.items.reduce((n, p) => n + Number(p.quantity), 0);
+    badge.textContent = count;
+    badge.closest("a").setAttribute("aria-label", "Purchase cart, " + packs(count));
+  }
   if (page === "catalog" && catalogItems.length) syncCatalogCartState();
 }
 
@@ -307,23 +313,34 @@ function queueCart(payload) {
   return write;
 }
 
-async function changeCart(payload, focusId) {
+async function changeCart(payload, trigger) {
   const view = $("#cartView");
+  const feedback = $("#cartFeedback");
   pendingCartEdits++;
+  feedback.hidden = true;
   view.setAttribute("aria-busy", "true");
   if ($(".checkout")) $(".checkout").disabled = true;
   try {
     await queueCart(payload);
+    const restoreFocus = view.contains(document.activeElement) || document.activeElement === document.body;
+    const focusedId = document.activeElement.id || trigger?.id;
     renderCart();
-    (document.getElementById(focusId) || view.querySelector("button,a"))?.focus(
-      { preventScroll: true },
-    );
+    if (restoreFocus) {
+      const control = document.getElementById(focusedId);
+      const fallback = $("#qty-input-" + payload.id + ":not(:disabled)") ||
+        view.querySelector("button:not(:disabled), a");
+      (control && !control.disabled ? control : fallback)?.focus({ preventScroll: true });
+    }
   } catch (e) {
-    note(e.message, "error");
+    const input = $("#qty-input-" + payload.id);
+    if (input) input.value = String(cartQtyFor(payload.id));
+    feedback.hidden = false;
+    feedback.textContent = e.message;
   } finally {
     pendingCartEdits--;
     if (!pendingCartEdits) view.removeAttribute("aria-busy");
-    if ($(".checkout")) $(".checkout").disabled = Boolean(pendingCartEdits);
+    const checkout = $(".checkout");
+    if (checkout) checkout.disabled = Boolean(pendingCartEdits || $(".cart-row-conflict"));
   }
 }
 
@@ -688,9 +705,60 @@ function catalogSkeletons(count = 6) {
   );
 }
 
+function initFeaturedProducts() {
+  const featured = $("#featuredProducts");
+  const hero = featured.closest(".hero");
+  const caption = $("#featuredCaption");
+  const playback = $("#featuredPlayback");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const carousel = bootstrap.Carousel.getOrCreateInstance(featured, {
+    interval: 5000,
+    pause: false,
+  });
+  let playing = !reducedMotion.matches;
+  let hovering = false;
+
+  function syncPlayback() {
+    const hasKeyboardFocus = hero.contains(document.activeElement) &&
+      document.activeElement.matches(":focus-visible");
+    const rotating = playing && !hovering && !hasKeyboardFocus && !document.hidden;
+    if (rotating) carousel.cycle();
+    else carousel.pause();
+    caption.setAttribute("aria-live", rotating ? "off" : "polite");
+    playback.setAttribute("aria-label", playing ? "Stop featured slideshow" : "Start featured slideshow");
+  }
+
+  featured.addEventListener("slid.bs.carousel", (event) => {
+    caption.textContent = event.relatedTarget.dataset.caption;
+  });
+  playback.addEventListener("click", () => {
+    playing = !playing;
+    syncPlayback();
+  });
+  hero.addEventListener("pointerenter", (event) => {
+    if (event.pointerType !== "mouse") return;
+    hovering = true;
+    syncPlayback();
+  });
+  hero.addEventListener("pointerleave", () => {
+    hovering = false;
+    syncPlayback();
+  });
+  hero.addEventListener("focusin", syncPlayback);
+  hero.addEventListener("focusout", () => queueMicrotask(syncPlayback));
+  reducedMotion.addEventListener("change", () => {
+    if (reducedMotion.matches) playing = false;
+    syncPlayback();
+  });
+  document.addEventListener("visibilitychange", syncPlayback);
+  playback.hidden = false;
+  syncPlayback();
+}
+
 /* Catalog Page */
 async function catalogPage() {
   initPreview();
+  initFeaturedProducts();
   const form = $("#filterForm"),
     list = $("#products");
   const sortToggle = $("#sort");
@@ -698,6 +766,12 @@ async function catalogPage() {
   const minField = form.elements.min;
   const maxField = form.elements.max;
   const priceError = $("#priceRangeError");
+  const count = $("#resultCount");
+  const search = $("#search");
+  const drawer = $("#filters");
+  const drawerToggle = $(".mobile-filter");
+  drawer.addEventListener("show.bs.offcanvas", () => drawerToggle.setAttribute("aria-expanded", "true"));
+  drawer.addEventListener("hidden.bs.offcanvas", () => drawerToggle.setAttribute("aria-expanded", "false"));
   let pending,
     timer,
     sort = "";
@@ -711,12 +785,12 @@ async function catalogPage() {
 
   function renderActiveFilters(params) {
     const chips = [];
-    const searchVal = $("#search").value.trim();
+    const searchVal = search.value.trim();
     if (searchVal)
       chips.push({
         label: 'Search: "' + searchVal + '"',
         clear: () => {
-          $("#search").value = "";
+          search.value = "";
         },
       });
     const cat = params.get("category");
@@ -778,7 +852,7 @@ async function catalogPage() {
     }
     const host = $("#activeFilters");
     const mobileCount = $("#activeFilterCount");
-    const drawerCount = chips.filter((c) => !c.label.startsWith("Search:")).length;
+    const drawerCount = chips.length - Number(Boolean(searchVal));
     if (mobileCount) {
       mobileCount.hidden = drawerCount === 0;
       mobileCount.textContent = String(drawerCount);
@@ -796,6 +870,7 @@ async function catalogPage() {
           () => {
             chip.clear();
             filter();
+            (host.querySelector("button") || search).focus();
           },
           "filter-chip",
           { "aria-label": "Remove filter " + chip.label },
@@ -804,7 +879,8 @@ async function catalogPage() {
       button(
         "Clear all",
         () => {
-          $("#reset").click();
+          resetCatalog();
+          search.focus();
         },
         "text-action",
       ),
@@ -812,28 +888,38 @@ async function catalogPage() {
   }
 
   async function filter() {
+    clearTimeout(timer);
+    timer = undefined;
     pending?.abort();
     pending = new AbortController();
     const signal = pending.signal;
-    if (!form.reportValidity()) return;
     const params = new URLSearchParams(new FormData(form));
     const minVal = params.get("min");
     const maxVal = params.get("max");
     const badRange = Boolean(minVal && maxVal && Number(minVal) > Number(maxVal));
-    minField.classList.toggle("is-invalid", badRange);
-    maxField.classList.toggle("is-invalid", badRange);
-    priceError.textContent = badRange
+    const invalidMin = badRange || !minField.validity.valid;
+    const invalidMax = badRange || !maxField.validity.valid;
+    for (const [field, invalid] of [[minField, invalidMin], [maxField, invalidMax]]) {
+      field.classList.toggle("is-invalid", invalid);
+      field.setAttribute("aria-invalid", String(invalid));
+    }
+    const priceMessage = badRange
       ? "Minimum price must be at or below maximum price."
-      : "";
-    if (badRange) {
-      $("#resultCount").textContent =
-        "Minimum price must be at or below maximum price.";
-      list.replaceChildren();
+      : invalidMin || invalidMax ? "Enter a price of ₱0 or more, with up to two decimal places." : "";
+    priceError.textContent = priceMessage;
+    $("#showProducts").setAttribute("aria-disabled", String(Boolean(priceMessage)));
+    if (priceMessage) {
+      count.textContent = catalogItems.length
+        ? "Showing previous results. Fix the pack price filter."
+        : "Fix the pack price filter to see results.";
+      if (list.querySelector(".product-skeleton")) list.replaceChildren();
+      list.removeAttribute("aria-busy");
       return;
     }
-    params.set("q", $("#search").value.trim());
+    params.set("q", search.value.trim());
     params.set("sort", sort);
     renderActiveFilters(params);
+    count.textContent = catalogItems.length ? "Updating products…" : "Loading products…";
     list.setAttribute("aria-busy", "true");
     if (!catalogItems.length) list.replaceChildren(...catalogSkeletons());
     try {
@@ -845,13 +931,14 @@ async function catalogPage() {
         list.append(
           empty(
             "No matching products",
-            "Change a filter or reset your search.",
+            "Try another search or clear your filters.",
             false,
-            () => $("#reset").click(),
+            () => { resetCatalog(); search.focus(); },
+            "Clear search and filters",
           ),
         );
       const supplierCount = new Set(items.map((item) => item.vendor_id)).size;
-      $("#resultCount").textContent =
+      count.textContent =
         items.length +
         " " +
         (items.length === 1 ? "product" : "products") +
@@ -861,14 +948,18 @@ async function catalogPage() {
         (supplierCount === 1 ? "supplier" : "suppliers");
       icons();
     } catch (e) {
-      if (e.name !== "AbortError") {
+      if (!signal.aborted) {
+        catalogItems = [];
         list.replaceChildren(
-          empty("Catalog unavailable", e.message, false, () => filter()),
+          empty("Catalog unavailable", e.message, false, () => {
+            filter();
+            count.focus();
+          }),
         );
-        $("#resultCount").textContent = "Unable to load products";
+        count.textContent = "Unable to load products";
       }
     } finally {
-      list.removeAttribute("aria-busy");
+      if (!signal.aborted) list.removeAttribute("aria-busy");
     }
   }
 
@@ -878,7 +969,7 @@ async function catalogPage() {
     timer = setTimeout(filter, 140);
   };
   form.addEventListener("input", schedule);
-  $("#search").addEventListener("input", schedule);
+  search.addEventListener("input", schedule);
   for (const option of sortOptions) {
     option.addEventListener("click", () => {
       clearTimeout(timer);
@@ -889,17 +980,26 @@ async function catalogPage() {
     });
   }
   form.addEventListener("submit", (event) => event.preventDefault());
-  $("#reset").addEventListener("click", () => {
+  function resetCatalog() {
     clearTimeout(timer);
     form.reset();
-    minField.classList.remove("is-invalid");
-    maxField.classList.remove("is-invalid");
-    priceError.textContent = "";
-    $("#search").value = "";
+    search.value = "";
     selectSort(sortOptions[0]);
     filter();
+  }
+  $("#reset").addEventListener("click", resetCatalog);
+  $("#showProducts").addEventListener("click", (event) => {
+    if (timer) filter();
+    if (event.currentTarget.getAttribute("aria-disabled") === "true") {
+      form.querySelector('[aria-invalid="true"]')?.focus();
+    } else {
+      bootstrap.Offcanvas.getOrCreateInstance(drawer).hide();
+    }
   });
-  remember(await api("cart"));
+  const initialCart = cart;
+  api("cart").then((data) => {
+    if (cart === initialCart) remember(data);
+  }).catch(() => {});
   await filter();
 }
 
@@ -917,7 +1017,7 @@ function renderCart(message = "") {
     return;
   }
   const vendorGroups = group(cart.items, "vendor_id");
-  const list = element("div");
+  const list = element("section", {}, element("h2", { class: "visually-hidden" }, "Items by supplier"));
   const summary = element(
     "aside",
     { class: "summary-card" },
@@ -925,6 +1025,7 @@ function renderCart(message = "") {
   );
   let totalPacks = 0;
   let totalUnits = 0;
+  let hasConflicts = false;
   for (const items of vendorGroups) {
     const vendorSubtotal = sum(items);
     const box = element(
@@ -941,21 +1042,17 @@ function renderCart(message = "") {
       totalPacks += Number(p.quantity);
       totalUnits += Number(p.quantity) * Number(p.quoted_pack);
       const maxQty = Math.min(9999, Number(p.stock));
-      const hasStockIssue = Number(p.stock) === 0 || Number(p.quantity) > Number(p.stock);
+      const hasStockIssue = Number(p.quantity) > maxQty;
+      hasConflicts ||= hasStockIssue;
       const step = (qty, label, sign) =>
         button(
           sign,
-          async () => {
-            await changeCart(
-              { id: p.id, delta: qty - p.quantity },
-              "qty-" + p.id + "-" + sign,
-            );
-          },
+          (event) => changeCart({ id: p.id, delta: qty - p.quantity }, event.currentTarget),
           "",
           {
             "aria-label": label + " " + p.name,
             id: "qty-" + p.id + "-" + sign,
-            disabled: sign === "+" && Number(p.quantity) >= maxQty,
+            disabled: sign === "+" ? Number(p.quantity) >= maxQty : hasStockIssue || Number(p.quantity) <= 1,
           },
         );
       const qtyInput = element("input", {
@@ -966,24 +1063,23 @@ function renderCart(message = "") {
         max: Math.max(1, maxQty),
         step: 1,
         value: p.quantity,
+        disabled: maxQty === 0,
         "aria-label": "Pack quantity for " + p.name,
       });
       qtyInput.addEventListener("change", async () => {
-        const parsed = Number.parseInt(qtyInput.value, 10);
-        if (!Number.isFinite(parsed) || parsed < 1) {
+        const parsed = qtyInput.valueAsNumber;
+        const feedback = $("#cartFeedback");
+        feedback.hidden = true;
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > maxQty) {
           qtyInput.value = String(p.quantity);
-          note("Enter at least 1 pack, or remove the item.", "error");
+          feedback.hidden = false;
+          feedback.textContent = maxQty === 1
+            ? "Enter 1 pack for " + p.name + "."
+            : "Enter a whole quantity from 1 to " + maxQty + " for " + p.name + ".";
           return;
         }
-        const capped = maxQty > 0 ? Math.min(parsed, maxQty) : parsed;
-        if (capped !== parsed) {
-          note("Only " + packs(maxQty) + " available for " + p.name + ".", "error");
-        }
-        if (capped === Number(p.quantity)) {
-          qtyInput.value = String(p.quantity);
-          return;
-        }
-        await changeCart({ id: p.id, quantity: capped }, qtyInput.id);
+        if (parsed !== Number(p.quantity))
+          await changeCart({ id: p.id, quantity: parsed }, qtyInput);
       });
       box.append(
         element(
@@ -1006,8 +1102,7 @@ function renderCart(message = "") {
                 "span",
                 { class: "muted small" },
                 units(Number(p.quantity) * Number(p.quoted_pack)) +
-                  " · " +
-                  (Number(p.stock) > 0 ? packs(p.stock) + " in stock" : "Sold out"),
+                  (Number(p.stock) > 0 ? " · " + packs(p.stock) + " in stock" : ""),
               ),
               hasStockIssue
                 ? element(
@@ -1017,6 +1112,14 @@ function renderCart(message = "") {
                   )
                 : null,
             ),
+            hasStockIssue && maxQty > 0
+              ? button(
+                  "Update to " + packs(maxQty),
+                  (event) => changeCart({ id: p.id, quantity: maxQty }, event.currentTarget),
+                  "secondary cart-stock-action",
+                  { id: "repair-" + p.id, "aria-label": "Update " + p.name + " to " + packs(maxQty) },
+                )
+              : null,
           ),
           element(
             "div",
@@ -1028,10 +1131,11 @@ function renderCart(message = "") {
           element("strong", {}, peso(lineTotal(p) / 100)),
           button(
             icon("trash-2"),
-            () => changeCart({ id: p.id, quantity: 0 }),
+            (event) => changeCart({ id: p.id, quantity: 0 }, event.currentTarget),
             "icon-btn",
             {
               "aria-label": "Remove " + p.name,
+              id: "remove-" + p.id,
             },
           ),
         ),
@@ -1064,11 +1168,13 @@ function renderCart(message = "") {
     element("div", { class: "muted" }, "Purchase order total"),
     element("div", { class: "summary-total" }, peso(sum(cart.items))),
   );
-  if (message)
+  if (message || hasConflicts)
     summary.append(
-      element("p", { class: "alert-note", role: "alert" }, message),
+      element("p", { class: "alert-note", id: "checkoutFeedback", role: "alert", tabindex: "-1" },
+        message || "Update or remove the marked items before placing your order.",
+      ),
     );
-  if (role === "guest")
+  if (role === "guest" && !hasConflicts)
     summary.append(
       element(
         "a",
@@ -1076,7 +1182,7 @@ function renderCart(message = "") {
         "Sign in to place order",
       ),
     );
-  else
+  else if (role !== "guest")
     summary.append(
       button(
         "Place purchase order",
@@ -1087,6 +1193,7 @@ function renderCart(message = "") {
           for (const control of view.querySelectorAll(".cart-row button, .cart-row input"))
             control.disabled = true;
           try {
+            $("#cartFeedback").hidden = true;
             await cartWrites;
             const result = await api("checkout", { key: cart.key });
             location.assign("/orders?placed=" + result.order_id);
@@ -1103,12 +1210,13 @@ function renderCart(message = "") {
                 ? e.message
                 : "Order confirmation was interrupted. Retry to retrieve or place this same purchase order.",
             );
-            $(".checkout")?.focus({ preventScroll: true });
+            ($("#checkoutFeedback") || view.querySelector("a"))?.focus();
           } finally {
             restore();
           }
         },
         "primary w-100 checkout",
+        { disabled: hasConflicts || Boolean(pendingCartEdits), "aria-describedby": hasConflicts ? "checkoutFeedback" : null },
       ),
     );
   summary.append(
@@ -1318,8 +1426,9 @@ function renderOrders(rows, vendor = false, onRatingSaved, partial = false) {
               const restore = busy(event.currentTarget, "Updating…");
               try {
                 await api("vendor/orders", { id: row.group_id, status });
-                await loadVendor();
                 note("Order status updated.");
+                await loadVendorWorkspace();
+                loadSales();
                 const nextAction = document.querySelector(
                   '[data-group="' + row.group_id + '"]',
                 );
@@ -1328,7 +1437,7 @@ function renderOrders(rows, vendor = false, onRatingSaved, partial = false) {
                 });
               } catch (e) {
                 note(e.message, "error");
-                if (e.status === 409) await loadVendor();
+                if (e.status === 409) await loadVendorWorkspace();
               } finally {
                 restore();
               }
@@ -1390,7 +1499,7 @@ function showPurchases(rows) {
       empty: "No items are in transit.",
     },
     rate: {
-      heading: "To Rate",
+      heading: "Rate items",
       matches: (row) => row.status === "fulfilled",
       empty: "Completed items will appear here for rating.",
     },
@@ -1447,8 +1556,10 @@ function showPurchases(rows) {
             ? () => {
                 searchInput.value = "";
                 render();
+                searchInput.focus();
               }
             : null,
+          "Clear search",
         ),
       );
     } else {
@@ -1470,19 +1581,23 @@ function showPurchases(rows) {
 
 /* Vendor Workspace */
 let vendorFilter = "",
+  vendorOrderStatus = "",
+  vendorReady = false,
   chartType = "bar",
   salesRows = [];
 
-function setTab(name, filtered = false) {
+function setTab(name, filtered = false, updateLocation = true) {
+  if (updateLocation) {
+    const hash = name === "overview" ? "" : "#" + name;
+    if (location.hash !== hash) history.pushState(null, "", location.pathname + location.search + hash);
+  }
   vendorFilter = filtered && name === "inventory" ? name : "";
   if (filtered && name === "inventory") {
     $("#vendorInventoryFilters")?.reset();
   }
   if (filtered && name === "fulfillment") {
-    const form = $("#vendorOrderFilters");
-    form.reset();
-    form.elements.status.value = "open";
-    syncStatusPills();
+    $("#vendorOrderFilters").reset();
+    vendorOrderStatus = "open";
   }
   renderVendorLists();
   for (const tab of document.querySelectorAll("[data-tab]")) {
@@ -1491,6 +1606,17 @@ function setTab(name, filtered = false) {
     document.getElementById(tab.dataset.tab).hidden = !active;
   }
   if (name === "overview") chart?.resize();
+}
+
+function openVendorLocation() {
+  const hash = location.hash.slice(1);
+  const isPurchase = /^purchase-\d+$/.test(hash);
+  const name = isPurchase || hash === "fulfillment"
+    ? "fulfillment"
+    : hash === "inventory" ? "inventory" : "overview";
+  if (isPurchase) $("#vendorOrderFilters").reset();
+  setTab(name, false, false);
+  if (isPurchase && vendorReady) document.getElementById(hash)?.scrollIntoView();
 }
 
 let editorTrigger, deleteTarget, deleteTrigger;
@@ -1633,7 +1759,8 @@ async function downloadSales(event) {
 }
 
 let salesRequest = 0,
-  displayedPeriod;
+  displayedPeriod,
+  failedSalesPeriod;
 
 function renderSalesChart(data) {
   const totalSales = data.reduce((sumVal, row) => sumVal + Number(row.amount), 0);
@@ -1687,29 +1814,48 @@ function renderSalesChart(data) {
   recolorChart();
 }
 
-async function loadSales() {
+async function loadSales(period = $("#period").value) {
   const request = ++salesRequest;
   const select = $("#period"),
     exportButton = $("#exportSales"),
     panel = $(".chart-box");
-  const period = select.value;
+  select.value = period;
+  const errorBox = $("#salesError");
+  const retry = errorBox.querySelector("button");
+  const retryFocused = document.activeElement === retry;
+  const summary = $("#salesSummary");
+  retry.disabled = true;
   exportButton.disabled = true;
+  summary.textContent = displayedPeriod ? "Updating sales metrics…" : "Loading sales metrics…";
   panel.setAttribute("aria-busy", "true");
   let data;
   try {
     data = await api("vendor/sales?period=" + period);
   } catch (error) {
     if (request !== salesRequest) return;
+    failedSalesPeriod = period;
     if (displayedPeriod) select.value = displayedPeriod;
     exportButton.disabled = !displayedPeriod;
     panel.removeAttribute("aria-busy");
-    throw error;
+    if (displayedPeriod) renderSalesChart(salesRows);
+    else summary.textContent = "Sales figures unavailable.";
+    errorBox.hidden = false;
+    $("#salesErrorText").textContent = (displayedPeriod ? "Could not update the report. Showing the last loaded period. " : "Could not load the sales report. ") + error.message;
+    retry.disabled = false;
+    if (retryFocused && document.activeElement === document.body) retry.focus();
+    return;
   }
   if (request !== salesRequest) return;
   salesRows = data;
   displayedPeriod = period;
+  failedSalesPeriod = undefined;
   exportButton.disabled = false;
   panel.removeAttribute("aria-busy");
+  if (retryFocused && document.activeElement === document.body) select.focus();
+  errorBox.hidden = true;
+  retry.disabled = false;
+  panel.hidden = false;
+  $(".chart-data").hidden = false;
   $("#salesFigures").replaceChildren(
     ...data.map((d) =>
       element("div", { class: "status-line" }, d.label, peso(d.amount)),
@@ -1738,6 +1884,7 @@ function recolorChart() {
 window.addEventListener("forma:appearance", recolorChart);
 
 function renderVendorMetrics() {
+  if (!vendorReady) return;
   const pending = group(
     vendorOrders.filter((r) => r.status !== "fulfilled"),
     "group_id",
@@ -1799,11 +1946,44 @@ async function loadVendor() {
     api("vendor/products"),
     api("vendor/orders"),
   ]);
+  vendorReady = true;
   renderVendorLists();
-  await loadSales();
+}
+
+async function loadVendorWorkspace() {
+  const loading = $("#vendorLoading");
+  const error = $("#vendorError");
+  const retry = error.querySelector("button");
+  const retryFocused = document.activeElement === retry;
+  loading.hidden = false;
+  retry.disabled = true;
+  try {
+    await loadVendor();
+    if (retryFocused && document.activeElement === document.body)
+      $("[data-tab][aria-pressed=true]").focus();
+    error.hidden = true;
+    if (/^#purchase-\d+$/.test(location.hash))
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  } catch (failure) {
+    error.hidden = false;
+    $("#vendorErrorText").textContent = "Unable to load inventory and orders. " + failure.message;
+  } finally {
+    loading.hidden = true;
+    retry.disabled = false;
+    if (retryFocused && !error.hidden && document.activeElement === document.body) retry.focus();
+  }
+}
+
+function clearInventoryFilters() {
+  vendorFilter = "";
+  const form = $("#vendorInventoryFilters");
+  form.reset();
+  renderVendorLists();
+  form.elements.q.focus();
 }
 
 function renderVendorLists() {
+  if (!vendorReady) return;
   renderVendorMetrics();
   $("#inventoryFilter").hidden = vendorFilter !== "inventory";
   const filtersForm = $("#vendorInventoryFilters");
@@ -1927,12 +2107,15 @@ function renderVendorLists() {
   if (!inventory.length)
     $("#inventoryView").append(
       empty(
-        "No matching products",
-        vendorFilter === "inventory"
-          ? "All products are above their stock threshold."
-          : q || category || health
-            ? "Try adjusting your inventory search or filters."
-            : "Add a product to start your catalog.",
+        !vendorProducts.length ? "No products yet" : "No matching products",
+        !vendorProducts.length
+          ? "Add a product to start your catalog."
+          : vendorFilter === "inventory" && !(q || category || health)
+            ? "All products are above their stock threshold."
+            : "Try adjusting your inventory search or filters.",
+        false,
+        vendorProducts.length && (vendorFilter || q || category || health) ? clearInventoryFilters : null,
+        "Clear filters",
       ),
     );
   renderVendorOrders();
@@ -1940,18 +2123,18 @@ function renderVendorLists() {
 }
 
 function syncStatusPills() {
-  const status = $("#vendorOrderFilters")?.elements.status.value ?? "";
   for (const pill of document.querySelectorAll("[data-status-pill]")) {
-    pill.setAttribute("aria-pressed", String(pill.dataset.statusPill === status));
+    pill.setAttribute("aria-pressed", String(pill.dataset.statusPill === vendorOrderStatus));
   }
 }
 
 function renderVendorOrders() {
+  syncStatusPills();
+  if (!vendorReady) return;
   const fields = $("#vendorOrderFilters").elements;
   const po = fields.po.value.trim().toLowerCase().replace(/\s+/g, "");
   const buyer = fields.buyer.value.trim().toLowerCase();
-  const status = fields.status.value;
-  syncStatusPills();
+  const status = vendorOrderStatus;
   const orders = vendorOrders.filter((row) => {
     const matchesStatus =
       status === "open"
@@ -1966,7 +2149,6 @@ function renderVendorOrders() {
   const count = new Set(orders.map((row) => row.order_id)).size;
   $("#vendorOrderCount").textContent =
     count + (count === 1 ? " order" : " orders");
-  $("#ordersFilter").hidden = status !== "open";
   if (orders.length || !(po || buyer || status)) {
     renderOrders(orders, true);
   } else {
@@ -2313,6 +2495,9 @@ async function init() {
           location.reload(),
         ),
       );
+    } finally {
+      $("#cartLoading").textContent = "";
+      $("#cartView").removeAttribute("aria-busy");
     }
   }
   if (page === "orders") {
@@ -2336,6 +2521,7 @@ async function init() {
           location.reload(),
         ),
       );
+      $("#buyerOrderSummary").textContent = "Unable to load purchase orders";
     }
   }
   const copyRecoveryBtn = $("#copyRecoveryCode");
@@ -2499,10 +2685,7 @@ async function init() {
       setTab("inventory", true);
       $("[data-tab=inventory]").focus();
     });
-    $("#inventoryFilter button").onclick = () => {
-      setTab("inventory");
-      $("[data-tab=inventory]").focus();
-    };
+    $("#inventoryFilter button").onclick = clearInventoryFilters;
     const invFilters = $("#vendorInventoryFilters");
     invFilters?.addEventListener("submit", (event) => event.preventDefault());
     invFilters?.addEventListener("input", renderVendorLists);
@@ -2518,19 +2701,16 @@ async function init() {
     const orderFilters = $("#vendorOrderFilters");
     orderFilters.addEventListener("submit", (event) => event.preventDefault());
     orderFilters.addEventListener("input", renderVendorOrders);
-    orderFilters.addEventListener("reset", () =>
-      requestAnimationFrame(renderVendorOrders),
-    );
+    orderFilters.addEventListener("reset", () => {
+      vendorOrderStatus = "";
+      requestAnimationFrame(renderVendorOrders);
+    });
     for (const pill of document.querySelectorAll("[data-status-pill]")) {
       pill.addEventListener("click", () => {
-        orderFilters.elements.status.value = pill.dataset.statusPill;
+        vendorOrderStatus = pill.dataset.statusPill;
         renderVendorOrders();
       });
     }
-    $("#ordersFilter button").onclick = () => {
-      orderFilters.reset();
-      $("[data-tab=fulfillment]").focus();
-    };
     $("#exportSales").onclick = downloadSales;
     $("#productModal").addEventListener("hidden.bs.modal", () => {
       if (editorTrigger?.isConnected) editorTrigger.focus();
@@ -2645,8 +2825,10 @@ async function init() {
         submit.disabled = refreshRequired;
       }
     };
-    $("#period").onchange = () =>
-      loadSales().catch((e) => note(e.message, "error"));
+    $("#period").onchange = () => loadSales();
+    $("#salesError button").onclick = () => loadSales(failedSalesPeriod);
+    $("#vendorError button").onclick = loadVendorWorkspace;
+    window.addEventListener("hashchange", openVendorLocation);
     productForm.onsubmit = async (e) => {
       e.preventDefault();
       if (!validateProductForm()) return;
@@ -2691,21 +2873,8 @@ async function init() {
         restore();
       }
     };
-    try {
-      await loadVendor();
-      if (purchaseTarget) {
-        setTab("fulfillment");
-        document.getElementById(purchaseTarget)?.scrollIntoView();
-      } else if (location.hash === "#inventory") {
-        setTab("inventory");
-      }
-    } catch (error) {
-      $("#metrics").replaceChildren(
-        empty("Unable to load vendor workspace", error.message, false, () =>
-          location.reload(),
-        ),
-      );
-    }
+    openVendorLocation();
+    await Promise.all([loadVendorWorkspace(), loadSales()]);
   }
 }
 init().catch((error) => note(error.message, "error"));

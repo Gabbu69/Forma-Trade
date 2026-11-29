@@ -1,5 +1,31 @@
-<section class="hero"><div class="hero-content"><span class="hero-eyebrow">B2B wholesale marketplace</span><h1>Workspace<br>essentials.</h1><p>Wholesale desk accessories, peripherals, and lighting from independent suppliers.</p><div class="hero-actions"><a class="hero-button" href="#catalog">Browse products <i data-lucide="chevrons-down" aria-hidden="true"></i></a><span class="hero-meta"><i data-lucide="package-check" aria-hidden="true"></i>Pack pricing · Live supplier stock</span></div></div></section>
-<section id="catalog"><div class="section-top"><div><h2>Product catalog</h2><p id="resultCount" aria-live="polite">Loading products…</p></div>
+<section class="hero" aria-labelledby="marketplaceTitle">
+  <?php $featuredSlides = [
+    ['keyboard-workspace', 'Studio Mechanical Keyboard'],
+    ['clamp-workspace', 'Pivot Clamp Lamp'],
+    ['riser-workspace', 'Bridge Monitor Riser'],
+    ['speakers-workspace', 'Duo Desk Speakers'],
+    ['bookends-workspace', 'Fold Steel Bookends'],
+    ['organizer-workspace', 'Channel Cable Organizer'],
+    ['pen-cup-workspace', 'Flute Ceramic Pen Cup'],
+  ]; ?>
+  <div class="hero-content">
+    <h1 id="marketplaceTitle">Workspace essentials</h1>
+    <p>Desk accessories, peripherals, and lighting from independent suppliers.</p>
+    <a class="hero-button" href="#catalog">Shop wholesale packs</a>
+  </div>
+  <div id="featuredProducts" class="carousel slide hero-carousel" role="region" aria-roledescription="carousel" aria-label="Featured products">
+    <div class="carousel-inner">
+      <?php foreach ($featuredSlides as $index => [$image, $label]): ?>
+      <div class="carousel-item<?=$index===0?' active':''?>" data-caption="<?=h($label)?>">
+        <img src="/static/img/<?=h($image)?>.webp" alt="" <?=$index===0?'fetchpriority="high"':'loading="lazy"'?>>
+      </div>
+      <?php endforeach; ?>
+    </div>
+    <button type="button" class="hero-slide-toggle" id="featuredPlayback" aria-label="Stop featured slideshow" aria-controls="featuredProducts" aria-keyshortcuts="ArrowLeft ArrowRight" hidden></button>
+    <p class="visually-hidden" id="featuredCaption" aria-live="off" aria-atomic="true"><?=h($featuredSlides[0][1])?></p>
+  </div>
+</section>
+<section id="catalog" tabindex="-1" aria-labelledby="catalogHeading"><div class="section-top"><div><h2 id="catalogHeading">Product catalog</h2><p id="resultCount" role="status" tabindex="-1">Loading products…</p></div>
 <div class="toolbar"><label class="search"><i data-lucide="search" aria-hidden="true"></i><input id="search" type="search" maxlength="100" placeholder="Search products or suppliers" aria-label="Search products or suppliers"></label>
 <div class="dropdown catalog-sort">
   <button type="button" class="sort" id="sort" data-bs-toggle="dropdown" aria-expanded="false" aria-controls="sortOptions" aria-labelledby="sortTitle sortValue">
@@ -16,19 +42,25 @@
     <?php endforeach; ?>
   </ul>
 </div>
-<button type="button" class="secondary mobile-filter" data-bs-toggle="offcanvas" data-bs-target="#filters"><i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Filters</span><span id="activeFilterCount" class="filter-count-pill" hidden aria-hidden="true"></span></button></div></div>
+<button type="button" class="secondary mobile-filter" data-bs-toggle="offcanvas" data-bs-target="#filters" aria-controls="filters" aria-expanded="false"><i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Filters</span><span id="activeFilterCount" class="filter-count-pill" hidden></span></button></div></div>
 <div class="row g-0 align-items-start"><aside id="filters" class="col-lg-3 col-xl-2 pe-lg-3 offcanvas-lg offcanvas-start" tabindex="-1" aria-labelledby="filtersTitle"><div class="filter-inner">
-<div class="filters-title"><h3 id="filtersTitle"><i data-lucide="sliders-horizontal" aria-hidden="true"></i> Filters</h3><button type="button" id="reset" class="text-action">Reset</button><button type="button" class="btn-close d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#filters" aria-label="Close filters"></button></div>
+<div class="filters-title"><h3 id="filtersTitle"><i data-lucide="sliders-horizontal" aria-hidden="true"></i> Filters</h3><button type="button" id="reset" class="text-action">Reset filters</button><button type="button" class="btn-close d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#filters" aria-label="Close filters"></button></div>
 <form id="filterForm"><fieldset><legend>Category</legend>
 <?php foreach(array_merge([['id'=>'','name'=>'All products']],$categories) as $c):?><label class="category"><input type="radio" name="category" value="<?=h($c['id'])?>" <?=$c['id']===''?'checked':''?>><i data-lucide="<?=h([''=>'layout-grid',1=>'layers',2=>'keyboard',3=>'lamp-desk'][$c['id']]??'box')?>" aria-hidden="true"></i><span><?=h($c['name'])?></span></label><?php endforeach;?></fieldset>
-<fieldset class="field-group"><legend>Pack price <small>(₱)</small></legend><div class="range"><input class="form-control" name="min" type="number" min="0" step=".01" placeholder="Min" aria-label="Minimum pack price"><span>–</span><input class="form-control" name="max" type="number" min="0" step=".01" placeholder="Max" aria-label="Maximum pack price"></div><div id="priceRangeError" class="invalid-feedback"></div></fieldset>
+<fieldset class="field-group price-filter"><legend>Pack price <small>(₱)</small></legend>
+  <div class="range">
+    <label>Min <input class="form-control" name="min" type="number" inputmode="decimal" min="0" step=".01" aria-label="Minimum pack price" aria-describedby="priceRangeError"></label>
+    <label>Max <input class="form-control" name="max" type="number" inputmode="decimal" min="0" step=".01" aria-label="Maximum pack price" aria-describedby="priceRangeError"></label>
+  </div>
+  <div id="priceRangeError" class="invalid-feedback" role="status"></div>
+</fieldset>
 <fieldset><legend>Supplier</legend><select class="form-select" name="vendor" aria-label="Supplier"><option value="">All suppliers</option><?php foreach($vendors as $v):?><option value="<?=h($v['id'])?>"><?=h($v['name'])?></option><?php endforeach;?></select></fieldset>
 <fieldset><legend>Rating</legend><select class="form-select" name="rating" aria-label="Minimum rating"><option value="">Any rating</option><option value="4">4 stars and up</option><option value="4.5">4.5 stars and up</option><option value="5">5 stars</option></select></fieldset>
 <label class="stock-filter"><input class="form-check-input" name="stock" type="checkbox" value="1"> In stock only</label></form>
-<button type="button" class="primary d-lg-none w-100 mt-3" data-bs-dismiss="offcanvas" data-bs-target="#filters">Show products</button></div></aside>
+<div class="filter-footer d-lg-none"><button type="button" class="primary w-100" id="showProducts">Show products</button></div></div></aside>
 <div class="col-12 col-lg-9 col-xl-10 catalog-results">
   <div id="activeFilters" class="active-filters" hidden aria-label="Active filters"></div>
-  <div id="products" class="product-grid" aria-label="Products">
+  <div id="products" class="product-grid" role="region" aria-label="Products" aria-busy="true">
     <?php for ($i = 0; $i < 6; $i++): ?>
       <article class="product-card product-skeleton" aria-hidden="true">
         <div class="skeleton-block skeleton-photo"></div>

@@ -1,5 +1,7 @@
 <div class="page-title"><div class="overline"><?=h($user['name'])?></div><h1>Vendor workspace</h1><p>Manage your inventory, purchase orders, and sales.</p></div>
-<div class="tabs" role="group" aria-label="Vendor workspace views"><button type="button" data-tab="overview" aria-pressed="true">Overview</button><button type="button" data-tab="inventory" aria-pressed="false">Inventory</button><button type="button" data-tab="fulfillment" aria-pressed="false">Orders</button></div>
+<div class="tabs" role="group" aria-label="Vendor workspace views"><button type="button" data-tab="overview" aria-pressed="true" aria-controls="overview">Overview</button><button type="button" data-tab="inventory" aria-pressed="false" aria-controls="inventory">Inventory</button><button type="button" data-tab="fulfillment" aria-pressed="false" aria-controls="fulfillment">Orders</button></div>
+<p id="vendorLoading" class="muted" role="status">Loading inventory and orders…</p>
+<div id="vendorError" class="alert-note workspace-feedback" hidden><p id="vendorErrorText" role="alert"></p><button type="button" class="secondary">Retry inventory and orders</button></div>
 <section id="overview">
   <div class="metrics" id="metrics" aria-busy="true">
     <div class="panel metric-skeleton" aria-hidden="true"><div class="skeleton-block skeleton-line w-40"></div><div class="skeleton-block skeleton-line w-75 mt-2"></div></div>
@@ -13,8 +15,8 @@
     <button type="button" class="secondary" id="reviewLowStock">Review low stock</button>
   </div>
   <div class="panel">
-    <div class="panel-title">
-      <div><h2>Sales from completed orders</h2><p class="muted mb-0" id="salesSummary">Loading sales metrics…</p></div>
+    <div class="panel-title sales-header">
+      <div><h2>Sales from completed orders</h2><p class="muted mb-0" id="salesSummary" role="status">Loading sales metrics…</p></div>
       <div class="report-tools">
         <div class="chart-type-toggle" role="group" aria-label="Chart type">
           <button type="button" class="chart-type-btn" id="chartTypeBar" data-chart-type="bar" aria-pressed="true"><i data-lucide="bar-chart-3" aria-hidden="true"></i>Bar</button>
@@ -24,11 +26,12 @@
         <button type="button" id="exportSales" class="secondary" disabled><i data-lucide="download" aria-hidden="true"></i> Download CSV</button>
       </div>
     </div>
-    <div class="chart-box">
+    <div id="salesError" class="alert-note workspace-feedback" hidden><p id="salesErrorText" role="alert"></p><button type="button" class="secondary">Retry sales report</button></div>
+    <div class="chart-box" hidden>
       <canvas id="chart" aria-label="Sales from completed orders by period" role="img"></canvas>
       <div id="chartEmpty" class="chart-empty" hidden><i data-lucide="bar-chart-2" aria-hidden="true"></i><p>No completed sales recorded in this period yet.</p></div>
     </div>
-    <details class="chart-data"><summary>View sales figures</summary><div id="salesFigures"></div></details>
+    <details class="chart-data" hidden><summary>View sales figures</summary><div id="salesFigures"></div></details>
   </div>
 </section>
 <section id="inventory" hidden>
@@ -46,7 +49,7 @@
 <section id="fulfillment" hidden aria-labelledby="vendorOrdersHeading">
   <h2 id="vendorOrdersHeading">Orders</h2>
   <div class="status-pills" id="vendorStatusPills" role="group" aria-label="Quick order status filters">
-    <button type="button" class="status-pill" data-status-pill="" aria-pressed="true">All</button>
+    <button type="button" class="status-pill" data-status-pill="" aria-pressed="true">All orders</button>
     <button type="button" class="status-pill" data-status-pill="open" aria-pressed="false">Open orders</button>
     <button type="button" class="status-pill" data-status-pill="received" aria-pressed="false">Order placed</button>
     <button type="button" class="status-pill" data-status-pill="processing" aria-pressed="false">In transit</button>
@@ -55,19 +58,9 @@
   <form class="panel vendor-order-filters" id="vendorOrderFilters" aria-label="Filter vendor orders">
     <label>PO number<input class="form-control" type="search" name="po" maxlength="30" placeholder="e.g. PO-1003"></label>
     <label>Buyer<input class="form-control" type="search" name="buyer" maxlength="100" placeholder="Search by name"></label>
-    <label>Status
-      <select class="form-select" name="status">
-        <option value="">All statuses</option>
-        <option value="open">Open orders</option>
-        <option value="received">Order placed</option>
-        <option value="processing">In transit</option>
-        <option value="fulfilled">Completed</option>
-      </select>
-    </label>
     <button class="secondary" type="reset">Clear filters</button>
     <p class="muted vendor-order-count" id="vendorOrderCount" role="status"></p>
   </form>
-  <div class="view-filter" id="ordersFilter" hidden>Showing open orders <button class="text-action" type="button">Show all orders</button></div>
   <div id="ordersView"></div>
 </section>
 <div class="modal fade" id="productModal" tabindex="-1" aria-labelledby="productModalTitle"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h2 id="productModalTitle">Product details</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><form id="productForm" class="modal-body">

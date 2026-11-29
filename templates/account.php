@@ -8,13 +8,13 @@ $isVendor = $user['role'] === 'vendor';
   </header>
   <div class="account-layout">
     <aside class="panel account-summary" aria-label="Your account">
-      <div class="account-avatar" data-account-avatar aria-hidden="true"><?php if ($accountPhoto): ?><img src="<?=h($accountPhoto)?>" alt=""><?php else: ?><i data-lucide="circle-user-round"></i><?php endif; ?></div>
+      <div class="account-avatar" data-account-avatar aria-hidden="true"><?php if ($accountPhoto): ?><img src="<?=h($accountPhoto)?>" alt=""><?php else: ?><?=$navigationIcon('circle-user-round')?><?php endif; ?></div>
       <p class="account-display-name" data-member-name><?=h($user['name'])?></p>
       <p class="muted account-email"><?=h($user['email'])?></p>
       <p class="account-role"><span class="role-badge role-badge-<?=h($user['role'])?>"><?=$isVendor?'Vendor account':'Buyer account'?></span></p>
       <nav class="account-nav" aria-label="Account pages">
-        <a href="/profile" <?=$page==='profile'?'aria-current="page"':''?>><i data-lucide="user-round" aria-hidden="true"></i>Profile</a>
-        <a href="/settings" <?=$page==='settings'?'aria-current="page"':''?>><i data-lucide="settings" aria-hidden="true"></i>Settings</a>
+        <a href="/profile" <?=$page==='profile'?'aria-current="page"':''?>><?=$navigationIcon('user-round')?>Profile</a>
+        <a href="/settings" <?=$page==='settings'?'aria-current="page"':''?>><?=$navigationIcon('settings')?>Settings</a>
       </nav>
     </aside>
     <div class="account-panels">

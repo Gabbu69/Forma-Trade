@@ -13,13 +13,20 @@ Option B · Multi-Vendor B2B E-Commerce and Inventory Platform
 
 When a retailer buys keyboards from one supplier and lamps from another, the buyer needs one purchase order while each supplier needs its own stock count and shipment record. We built Forma Trade around that transaction. Buyers compare wholesale packs, place an order in Philippine pesos, and track each shipment. Each vendor manages its own listings, fulfills its portion of the order, and sees revenue when that portion is complete.
 
-![Forma Trade catalog showing pack prices, per-unit costs, and stock for products from Form Studio and Field Objects](docs/marketplace.jpg)
+![Forma Trade marketplace showing featured product photography, catalog filters, wholesale pack prices, and supplier stock](docs/marketplace.jpg)
+
+## Buyer and vendor experience
+
+- **Marketplace.** The featured product banner rotates automatically. Select the photo to stop or resume it, or use **Shop wholesale packs** to jump to the catalog. Search by product or supplier and filter by category, pack price, supplier, rating, or stock. On phones, open **Filters** to reveal the same controls.
+- **Purchasing.** The cart groups packs by supplier. When a requested quantity exceeds available stock, update it to the available quantity in one step. **Purchase orders** brings shipment tracking, printable orders, ratings, and **Buy Again** into one place.
+- **Vendor workspace.** **Overview** shows open orders, stock alerts, and completed sales. **Inventory** and **Orders** have direct links and support browser Back and Forward. Vendors can filter orders by status, PO number, and buyer, and retry failed inventory or sales requests from the workspace.
+- **Appearance and motion.** Light and dark themes stay saved in the browser. The theme switch uses a circular reveal in supporting browsers, and page navigation uses a short fade. With reduced motion enabled, the app skips both animations and the banner starts with a still image.
 
 ## Demonstration
 
 The seeded catalog contains 18 products from two suppliers. To follow one order from checkout to sales reporting, [run the app locally](#run-locally) and use the [demo accounts](#demo-accounts).
 
-1. **Compare pack prices.** As North Retail, add one pack of Studio Mechanical Keyboards from Form Studio (4 units for ₱8,900) and one pack of Arc Task Lamps from Field Objects (2 units for ₱4,600). The cart should show **₱13,500**.
+1. **Compare pack prices.** As North Retail, select **Shop wholesale packs**. Add one pack of Studio Mechanical Keyboards from Form Studio (4 units for ₱8,900) and one pack of Arc Task Lamps from Field Objects (2 units for ₱4,600). The cart should show **₱13,500**.
 2. **Place the purchase order.** At checkout, record the PO number. The buyer sees one order with two shipments. Each vendor sees only the items it must fulfill.
 3. **Trace fulfillment into revenue.** Sign in as each vendor, find the PO, and advance its shipment to completion. Compare the daily sales chart with the CSV for the same period. Each vendor’s figures include only its own completed sales.
 4. **Review the buyer’s record.** Return as North Retail to open the shipment notifications, print the purchase order, and rate a completed item. On the seeded PO-1001, **Buy Again** lets the buyer review current pack sizes and prices before reordering.
@@ -29,7 +36,7 @@ The seeded catalog contains 18 products from two suppliers. To follow one order 
 | Assessment area | What to inspect |
 | --- | --- |
 | Backend and relational database | Checkout locks stock inside one transaction. If two buyers request the last pack, one completes the purchase and the other keeps an editable cart. Follow the relationship from order to supplier shipment to line item in the [data model](docs/data-model.md). |
-| Responsive interface | The catalog displays filters beside results on desktop and in a drawer on mobile. The [browser walkthrough](tests/browser.cjs) checks horizontal overflow at 375, 768, and 1440 px, keyboard focus, and both themes. |
+| Responsive interface | The catalog displays filters beside results on desktop and in a drawer on mobile. The [browser walkthrough](tests/browser.cjs) checks horizontal overflow at 375, 768, and 1440 px, keyboard focus, both themes, and recovery when catalog or inventory data fails to load. |
 | Asynchronous JavaScript | Catalog filtering, cart quantities, fulfillment updates, and daily or monthly sales charts use Fetch. The [API reference](docs/api.md) describes the requests and responses behind each interaction. |
 | Security and version control | The app uses bcrypt password hashes, prepared statements, role and ownership checks, and CSRF tokens. The [acceptance suite](tests/acceptance.py) checks that one vendor cannot edit another vendor’s products. |
 | Documentation and oral defense | The [requirements](docs/requirements.md) define the workflows. The [defense checklist](docs/defense-checklist.md) pairs each rubric area with a demonstration. |
