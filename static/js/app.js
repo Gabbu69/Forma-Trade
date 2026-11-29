@@ -812,10 +812,10 @@ async function catalogPage() {
         min && max
           ? peso(min) + " – " + peso(max)
           : min
-            ? "From " + peso(min)
+            ? peso(min) + " and up"
             : "Up to " + peso(max);
       chips.push({
-        label: "Price: " + text,
+        label: text,
         clear: () => {
           minField.value = "";
           maxField.value = "";
@@ -877,7 +877,7 @@ async function catalogPage() {
         ),
       ),
       button(
-        "Clear all",
+        "Clear filters",
         () => {
           resetCatalog();
           search.focus();
@@ -916,6 +916,7 @@ async function catalogPage() {
       list.removeAttribute("aria-busy");
       return;
     }
+    if (Number(minVal) === 0) params.delete("min");
     params.set("q", search.value.trim());
     params.set("sort", sort);
     renderActiveFilters(params);

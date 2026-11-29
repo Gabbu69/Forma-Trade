@@ -1,51 +1,12 @@
 # Forma Trade
 
-**ICT 07 · Web Design and Development · Senior Project Report**
+Forma Trade is a wholesale marketplace for desk accessories, peripherals, and lighting. Retailers buy from multiple suppliers in one purchase order. Each supplier manages its own inventory, shipment, and sales.
 
-Option B · Multi-Vendor B2B E-Commerce and Inventory Platform
+[Run locally](#run-locally) · [Try a two-supplier purchase](#try-a-two-supplier-purchase) · [Tests](#tests-and-audit-log)
 
-| Submitted by | GitHub username | Profile display name |
-| --- | --- | --- |
-| Edgardo Gabriel L. Paclibar | [@Gabbu69](https://github.com/Gabbu69) | Gabbu_69 |
-| Ruby Jean B. Solomon | [@Andyyy28](https://github.com/Andyyy28) | Ruby Jean B. Solomon |
+[![Forma Trade automated checks on main](https://github.com/Gabbu69/Forma-Trade/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Gabbu69/Forma-Trade/actions/workflows/checks.yml)
 
-## Project overview
-
-When a retailer buys keyboards from one supplier and lamps from another, the buyer needs one purchase order while each supplier needs its own stock count and shipment record. We built Forma Trade around that transaction. Buyers compare wholesale packs, place an order in Philippine pesos, and track each shipment. Each vendor manages its own listings, fulfills its portion of the order, and sees revenue when that portion is complete.
-
-![Forma Trade marketplace showing featured product photography, catalog filters, wholesale pack prices, and supplier stock](docs/marketplace.jpg)
-
-## Buyer and vendor experience
-
-- **Marketplace.** The featured product banner rotates automatically. Select the photo to stop or resume it, or use **Shop wholesale packs** to jump to the catalog. Search by product or supplier and filter by category, pack price, supplier, rating, or stock. On phones, open **Filters** to reveal the same controls.
-- **Purchasing.** The cart groups packs by supplier. When a requested quantity exceeds available stock, update it to the available quantity in one step. **Purchase orders** brings shipment tracking, printable orders, ratings, and **Buy Again** into one place.
-- **Vendor workspace.** **Overview** shows open orders, stock alerts, and completed sales. **Inventory** and **Orders** have direct links and support browser Back and Forward. Vendors can filter orders by status, PO number, and buyer, and retry failed inventory or sales requests from the workspace.
-- **Appearance and motion.** Light and dark themes stay saved in the browser. The theme switch uses a circular reveal in supporting browsers, and page navigation uses a short fade. With reduced motion enabled, the app skips both animations and the banner starts with a still image.
-
-## Demonstration
-
-The seeded catalog contains 18 products from two suppliers. To follow one order from checkout to sales reporting, [run the app locally](#run-locally) and use the [demo accounts](#demo-accounts).
-
-1. **Compare pack prices.** As North Retail, select **Shop wholesale packs**. Add one pack of Studio Mechanical Keyboards from Form Studio (4 units for ₱8,900) and one pack of Arc Task Lamps from Field Objects (2 units for ₱4,600). The cart should show **₱13,500**.
-2. **Place the purchase order.** At checkout, record the PO number. The buyer sees one order with two shipments. Each vendor sees only the items it must fulfill.
-3. **Trace fulfillment into revenue.** Sign in as each vendor, find the PO, and advance its shipment to completion. Compare the daily sales chart with the CSV for the same period. Each vendor’s figures include only its own completed sales.
-4. **Review the buyer’s record.** Return as North Retail to open the shipment notifications, print the purchase order, and rate a completed item. On the seeded PO-1001, **Buy Again** lets the buyer review current pack sizes and prices before reordering.
-
-## ICT 07 requirements and evidence
-
-| Assessment area | What to inspect |
-| --- | --- |
-| Backend and relational database | Checkout locks stock inside one transaction. If two buyers request the last pack, one completes the purchase and the other keeps an editable cart. Follow the relationship from order to supplier shipment to line item in the [data model](docs/data-model.md). |
-| Responsive interface | The catalog displays filters beside results on desktop and in a drawer on mobile. The [browser walkthrough](tests/browser.cjs) checks horizontal overflow at 375, 768, and 1440 px, keyboard focus, both themes, and recovery when catalog or inventory data fails to load. |
-| Asynchronous JavaScript | Catalog filtering, cart quantities, fulfillment updates, and daily or monthly sales charts use Fetch. The [API reference](docs/api.md) describes the requests and responses behind each interaction. |
-| Security and version control | The app uses bcrypt password hashes, prepared statements, role and ownership checks, and CSRF tokens. The [acceptance suite](tests/acceptance.py) checks that one vendor cannot edit another vendor’s products. |
-| Documentation and oral defense | The [requirements](docs/requirements.md) define the workflows. The [defense checklist](docs/defense-checklist.md) pairs each rubric area with a demonstration. |
-
-The two extra-credit features are **downloadable sales CSVs** and **rate limiting with audit logging**. Both database jobs passed on the application version used for this report. [MySQL 8.0 and MariaDB 10.11 test results](https://github.com/Gabbu69/Forma-Trade/actions/runs/46165671397)
-
-## Architecture
-
-The Bootstrap 5 interface uses vanilla JavaScript to fetch catalog and order data and Chart.js to plot sales. The PHP 8 backend handles authentication, validates requests, and reads and writes data through PDO. InnoDB saves purchase lines and deducts stock together. Each line retains the price and pack size accepted at checkout, so later catalog edits preserve the original order total. [SQL schema](backend/config/schema.sql) · [Demo seed](database_seed.sql)
+![Forma Trade catalog showing pack prices, per-unit pricing, supplier stock, and the featured product banner](docs/marketplace.jpg)
 
 ## Run locally
 
@@ -96,9 +57,31 @@ On the sign-in page, open **Use a demo account** and select an account. The shar
 
 Both roles can edit their profile, choose a theme, and manage notifications. In **Settings**, a signed-in user can generate a one-time recovery code.
 
-## Tests and audit log
+## Try a two-supplier purchase
 
-[![Forma Trade automated checks on main](https://github.com/Gabbu69/Forma-Trade/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Gabbu69/Forma-Trade/actions/workflows/checks.yml)
+The demo catalog has 18 products from two suppliers. Sign in as **North Retail** to follow one purchase from checkout to shipment and sales reporting.
+
+1. Add one pack of **Studio Mechanical Keyboard** from Form Studio and one pack of **Arc Task Lamp** from Field Objects. The cart total is **₱13,500** for six units across two packs.
+2. Place the order and save the PO number. **Purchase orders** shows one order with two supplier shipments.
+3. Sign in as **Form Studio** and **Field Objects**. In each account, find the PO under **Orders** and mark its shipment complete. In **Overview**, compare the sales chart with the downloaded CSV.
+4. Return as **North Retail** to review the shipment notifications, print the order, or rate a completed item. Open **Buy Again** on demo order **PO-1001** to review current pack sizes and prices before reordering.
+
+## What you can do
+
+| Workspace | Features |
+| --- | --- |
+| Marketplace | Search by product or supplier, compare pack and unit prices, and filter by category, price, stock, or rating. On phones, the same filters are available in a drawer. |
+| Buyer | Review quantities by supplier, adjust items to available stock, track shipments, print purchase orders, rate completed items, and reorder. |
+| Vendor | Manage listings and low-stock alerts, find orders by PO number, buyer, or status, update fulfillment, and export completed sales as CSV. |
+| Appearance | Save a light or dark theme in the browser. Reduced motion skips page and theme animations and starts the featured product banner on a still image. |
+
+## How it works
+
+PHP 8 and PDO handle requests and database access. Bootstrap 5 and vanilla JavaScript power the storefront and vendor workspace, and Chart.js renders sales reports. Checkout locks inventory and records purchase lines in one InnoDB transaction. Each line keeps the price and pack size accepted at checkout, so the purchase history reflects the original order.
+
+[Data model](docs/data-model.md) · [API reference](docs/api.md) · [SQL schema](backend/config/schema.sql) · [Demo seed](database_seed.sql)
+
+## Tests and audit log
 
 Start the local database first. **Python 3.10+** runs the API acceptance suite against an isolated test database.
 
@@ -116,10 +99,23 @@ python tests/acceptance.py --browser
 
 Use `$env:FORMA_BROWSER = "chrome"` for installed Chrome. The suite checks 375, 768, and 1440 px viewports and saves screenshots in `.runtime/qa`. GitHub Actions runs syntax checks and the API suite on both MySQL 8.0 and MariaDB 10.11 for pull requests and pushes to `main`.
 
-View the latest 50 local security events with:
+To review the latest 50 local security events, run:
 
 ```powershell
 php -d extension=pdo_mysql backend/audit.php
 ```
 
 The audit records include the action, outcome, timestamp, and account when known. Passwords and recovery codes are excluded. Authentication rate limits return HTTP 429 with a retry time.
+
+## ICT 07 project
+
+**Web Design and Development · Senior Project · Option B**
+
+| Student | GitHub |
+| --- | --- |
+| Edgardo Gabriel L. Paclibar | [Gabbu_69 (@Gabbu69)](https://github.com/Gabbu69) |
+| Ruby Jean B. Solomon | [Andyyy28 (@Andyyy28)](https://github.com/Andyyy28) |
+
+The project covers a multi-vendor B2B marketplace and inventory system. Downloadable sales reports and rate limiting with audit logging are the two extra-credit features.
+
+[Project requirements](docs/requirements.md) · [Defense checklist](docs/defense-checklist.md)
